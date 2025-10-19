@@ -1,0 +1,155 @@
+# ------------------------------
+# Module 2: E-Commerce Simulation
+# ------------------------------
+import hashlib
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.metrics.pairwise import cosine_similarity
+import pandas as pd # Used for pretty printing
+
+# --- Databases as Python dictionaries/lists ---
+UserDatabase = {}
+ProductDatabase = {}
+ReviewDatabase = {}
+OrderDatabase = {}
+
+# ------------------------------
+# 1. User Management
+# ------------------------------
+def register_user(username, password):
+    if username in UserDatabase:
+        return "Error: Username already taken"
+    hashed_password = hashlib.sha256(password.encode()).hexdigest()
+    UserDatabase[username] = {'password': hashed_password, 'purchased': []}
+    return "Success: User registered"
+
+def login_user(username, password):
+    if username not in UserDatabase:
+        return "Error: User not found"
+    hashed_password = hashlib.sha256(password.encode()).hexdigest()
+    if UserDatabase[username]['password'] == hashed_password:
+        return "Success: Login successful"
+    else:
+        return "Error: Invalid password"
+
+# ------------------------------
+# 2. Product Management
+# ------------------------------
+def add_product(product_id, name, price, stock):
+    ProductDatabase[product_id] = {'name': name, 'price': price, 'stock': stock}
+    return f"Product '{name}' added."
+
+def display_all_products():
+    if not ProductDatabase:
+        return "No products available."
+    # Use pandas for a nice table format
+    df = pd.DataFrame.from_dict(ProductDatabase, orient='index')
+    return df
+
+# ------------------------------
+# 3. Search Products
+# ------------------------------
+def search_products(query):
+    if not ProductDatabase:
+        return "No products to search."
+        
+    product_ids = list(ProductDatabase.keys())
+    product_names = [ProductDatabase[pid]['name'] for pid in product_ids]
+    
+    if not product_names:
+        return "No products with names to search."
+
+    vectorizer = TfidfVectorizer()
+    # Fit on the product names + the query
+    tfidf_matrix = vectorizer.fit_transform(product_names + [query])
+    
+    # Calculate similarity between the last vector (query) and all product vectors
+    cosine_sim = cosine_similarity(tfidf_matrix[-1], tfidf_matrix[:-1])
+    
+    results = []
+    for i, pid in enumerate(product_ids):
+        # Add results with a similarity > 0
+        if cosine_sim[0][i] > 0:
+            results.append((pid, ProductDatabase[pid]['name'], cosine_sim[0][i]))
+            
+    # Sort by similarity score (the 3rd element in the tuple)
+    results.sort(key=lambda x: x[2], reverse=True)
+    return results
+
+# ------------------------------
+# 4. Checkout
+# ------------------------------
+def checkout(username, cart):
+    if username not in UserDatabase:
+        return "Error: User not found"
+    
+    total_price = 0
+    for pid, qty in cart.items():
+        if pid not in ProductDatabase:
+            return f"Error: Product ID '{pid}' not found."
+        if ProductDatabase[pid]['stock'] < qty:
+            return f"Error: '{ProductDatabase[pid]['name']}' out of stock"
+        total_price += ProductDatabase[pid]['price'] * qty
+
+    # Update stock and purchased items after checking all items
+    for pid, qty in cart.items():
+        ProductDatabase[pid]['stock'] -= qty
+        UserDatabase[username]['purchased'].append(pid)
+
+    order_id = len(OrderDatabase) + 1
+    OrderDatabase[order_id] = {'user': username, 'cart': cart, 'total': total_price}
+    return f"Order placed successfully. Total: ₹{total_price}"
+
+# ------------------------------
+# 5. Reviews
+# ------------------------------
+def add_review(username, product_id, rating, review_text):
+    if product_id not in ProductDatabase:
+        return "Error: Product not found"
+    if product_id not in ReviewDatabase:
+        ReviewDatabase[product_id] = []
+    ReviewDatabase[product_id].append({'user': username, 'rating': rating, 'review': review_text})
+    return "Review submitted successfully"
+
+def get_product_reviews(product_id):
+    if product_id not in ReviewDatabase or not ReviewDatabase[product_id]:
+        return "No reviews for this product yet.", None
+        
+    reviews = ReviewDatabase[product_id]
+    avg_rating = sum(r['rating'] for r in reviews) / len(reviews)
+    return reviews, f"{avg_rating:.2f}"
+
+
+# -------------------------------------------------------------------
+# --- ✅ MAIN EXECUTION BLOCK TO SIMULATE THE E-COMMERCE STORE ---
+# -------------------------------------------------------------------
+if __name__ == "__main__":
+    print("--- Setting up the store ---")
+    add_product(101, "Wireless Mouse", 1200.00, 50)
+    add_product(102, "Mechanical Keyboard", 4500.00, 30)
+    add_product(103, "USB-C Hub", 2500.00, 40)
+    add_product(104, "Gaming Mousepad", 950.00, 100)
+    print("\n--- Available Products ---")
+    print(display_all_products())
+
+    print("\n--- Simulating User Actions ---")
+    print(register_user("alice", "pass123"))
+    print(login_user("alice", "pass123"))
+
+    print("\n--- Alice searches for 'gaming mouse' ---")
+    search_results = search_products("gaming mouse")
+    print("Search Results:")
+    for pid, name, score in search_results:
+        print(f"  - {name} (Score: {score:.2f})")
+    
+    print("\n--- Alice checks out with a cart ---")
+    alice_cart = {101: 1, 104: 1} # Buys 1 Wireless Mouse and 1 Gaming Mousepad
+    print(checkout("alice", alice_cart))
+    
+    print("\n--- Products after checkout ---")
+    print(display_all_products())
+
+    print("\n--- Alice leaves a review ---")
+    print(add_review("alice", 101, 5, "Excellent wireless mouse, great battery life!"))
+    reviews, avg_rating = get_product_reviews(101)
+    print(f"Reviews for Product 101 (Avg Rating: {avg_rating}):")
+    print(reviews)
